@@ -115,6 +115,7 @@
         profileLinks: [],
         otherLinks: [],
         miniAnnouncements: [],
+        miniAnnRules: {},
         announcements: [],
         documents: [],
         tags: [],
@@ -1097,10 +1098,48 @@
         updateBadges();
     }
 
+    function getMiniAnnRule(m) {
+        if (!m) return { mode: 'monthly_days' };
+        const r = state.miniAnnRules && state.miniAnnRules[String(m.id)];
+        if (r && typeof r === 'object' && r.mode) return r;
+        return { mode: 'monthly_days' };
+    }
+
+    function formatMiniAnnScheduleLabel(m) {
+        const r = getMiniAnnRule(m);
+        if (r.mode === 'daily') return '🔁 Lặp mỗi ngày';
+        if (r.mode === 'weekly') {
+            const names = { 1: 'T2', 2: 'T3', 3: 'T4', 4: 'T5', 5: 'T6', 6: 'T7', 0: 'CN' };
+            const days = Array.isArray(r.weekdays) ? r.weekdays.map((d) => names[d]).filter(Boolean) : [];
+            return days.length ? `📆 Hàng tuần: ${days.join(', ')}` : '📆 Hàng tuần (chưa chọn thứ)';
+        }
+        if (r.mode === 'once_range') {
+            const fmt = (ymd) => {
+                const p = String(ymd || '').split('-');
+                return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : ymd;
+            };
+            if (r.startDate && r.endDate) return `📅 ${fmt(r.startDate)} → ${fmt(r.endDate)} (Không lặp)`;
+            return '📅 Không lặp';
+        }
+        return `🗓 Ngày ${m.from_day} → ${m.to_day} hàng tháng`;
+    }
+
     function getActiveMiniAnnouncements() {
-        const today = new Date().getDate();
+        const now = new Date();
+        const today = now.getDate();
+        const dow = now.getDay();
+        const ymd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(today).padStart(2, '0')}`;
         return state.miniAnnouncements.filter((m) => {
             if (m.is_active === false) return false;
+            const r = getMiniAnnRule(m);
+            if (r.mode === 'daily') return true;
+            if (r.mode === 'weekly') {
+                return Array.isArray(r.weekdays) && r.weekdays.includes(dow);
+            }
+            if (r.mode === 'once_range') {
+                if (!r.startDate || !r.endDate) return false;
+                return ymd >= r.startDate && ymd <= r.endDate;
+            }
             const s = Number(m.from_day);
             const e = Number(m.to_day);
             if (isNaN(s) || isNaN(e) || (s === 0 && e === 0)) return false;
@@ -3129,6 +3168,18 @@
                 state.lichTrucRows = rows;
                 if (state.activeView === 'schedule') renderActiveView();
             }
+
+            if (rows.length > 0 && !isViewingAs() && global.WebToolAPI?.updateUiPreferences) {
+                const shifts = getMyThisMonthLichTrucShifts();
+                const cacheObj = { month: curMonthLabel, shifts };
+                const prevJson = JSON.stringify(state.user?.ui_preferences?.myMonthLichTrucCache || null);
+                if (prevJson !== JSON.stringify(cacheObj)) {
+                    global.WebToolAPI.updateUiPreferences({ myMonthLichTrucCache: cacheObj }).then((merged) => {
+                        if (state.user) state.user.ui_preferences = merged;
+                        if (state.realUser) state.realUser.ui_preferences = merged;
+                    }).catch(() => {});
+                }
+            }
         } catch (_) {
             // non-fatal
         } finally {
@@ -3805,12 +3856,16 @@
             return;
         }
         bar.classList.remove('hidden-el');
-        bar.innerHTML = `<span style="font-size:12px;font-weight:700;color:var(--wt-accent);flex-shrink:0;">📣 Tin hôm nay:</span>` +
-            active.map((m) => `
-                <button type="button" class="wt-ticker-chip" data-mini-id="${m.id}">
-                    <span>•</span><span>${esc(m.subject)}</span>
-                </button>
-            `).join('');
+        bar.innerHTML = `<span class="wt-ticker-label">📣 Tin hôm nay:</span>
+            <div class="wt-ticker-viewport">
+                <div class="wt-ticker-track">
+                    ${active.map((m) => `
+                        <button type="button" class="wt-ticker-chip" data-mini-id="${m.id}">
+                            <span class="wt-ticker-dot"></span><span>${esc(m.subject)}</span>
+                        </button>
+                    `).join('')}
+                </div>
+            </div>`;
 
         bar.querySelectorAll('[data-mini-id]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -3818,9 +3873,9 @@
                 if (!item) return;
                 openModal(item.subject, `
                     <div class="wt-ann-meta" style="margin-bottom:12px;">
-                        <span>Hiển thị từ ngày <b>${item.from_day}</b> đến ngày <b>${item.to_day}</b> hằng tháng</span>
+                        <span>${esc(formatMiniAnnScheduleLabel(item))}</span>
                     </div>
-                    <div class="wt-doc-content">${linkifyHtml(item.content)}</div>
+                    <div class="wt-ann-body">${linkifyText(item.content)}</div>
                 `);
             });
         });
@@ -5983,7 +6038,7 @@
                         <div class="wt-row-between">
                             <div class="wt-row">
                                 <strong>${esc(m.subject)}</strong>
-                                <span class="wt-doc-tag-pill">Ngày ${m.from_day} → ${m.to_day}</span>
+                                <span class="wt-doc-tag-pill">${esc(formatMiniAnnScheduleLabel(m))}</span>
                                 <span class="wt-role-badge ${m.is_active ? 'role-User' : 'role-Inactive'}">${m.is_active ? 'Đang bật' : 'Đã tắt'}</span>
                             </div>
                             ${canManage ? `
@@ -5993,7 +6048,7 @@
                                 </div>
                             ` : ''}
                         </div>
-                        <div class="wt-doc-content">${linkifyHtml(m.content)}</div>
+                        <div class="wt-ann-body">${linkifyText(m.content)}</div>
                     </article>
                 `).join('');
             }
@@ -6091,28 +6146,80 @@
 
     function openMiniAnnouncementModal(existing) {
         const isEdit = Boolean(existing);
-        openModal(isEdit ? 'Sửa thông báo chạy theo ngày' : 'Tạo thông báo chạy theo ngày', `
+        const curRule = existing ? getMiniAnnRule(existing) : { mode: 'monthly_days' };
+        const now = new Date();
+        const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const curMode = curRule.mode || 'monthly_days';
+        const curStartDate = curRule.startDate || todayYmd;
+        const curEndDate = curRule.endDate || todayYmd;
+        const curWeekdays = new Set(Array.isArray(curRule.weekdays) ? curRule.weekdays : [1, 2, 3, 4, 5]);
+        const weekdayOpts = [
+            { val: 1, lbl: 'T2' }, { val: 2, lbl: 'T3' }, { val: 3, lbl: 'T4' },
+            { val: 4, lbl: 'T5' }, { val: 5, lbl: 'T6' }, { val: 6, lbl: 'T7' }, { val: 0, lbl: 'CN' }
+        ];
+
+        openModal(isEdit ? 'Sửa thông báo chạy' : 'Tạo thông báo chạy', `
             <form id="wt-mini-form" class="wt-stack-md">
                 <div>
                     <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Tiêu đề ngắn (chạy trên thanh ticker) *</label>
                     <input id="mini-f-subj" class="wt-input" type="text" required value="${esc(existing?.subject || '')}" placeholder="Ví dụ: Cuối tháng: Làm Monthly Report">
                 </div>
-                <div class="wt-grid-3">
+                <div class="wt-grid-2" style="gap:10px;align-items:end;">
                     <div>
-                        <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Từ ngày (1-31)</label>
-                        <input id="mini-f-from" class="wt-input" type="number" min="0" max="31" value="${existing ? existing.from_day : 1}">
+                        <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Kiểu hiển thị / Lặp lại</label>
+                        <select id="mini-f-mode" class="wt-select">
+                            <option value="monthly_days" ${curMode === 'monthly_days' ? 'selected' : ''}>🗓 Lặp hàng tháng (theo ngày 1–31)</option>
+                            <option value="once_range" ${curMode === 'once_range' ? 'selected' : ''}>📅 Không lặp (chọn ngày cụ thể)</option>
+                            <option value="daily" ${curMode === 'daily' ? 'selected' : ''}>🔁 Lặp mỗi ngày</option>
+                            <option value="weekly" ${curMode === 'weekly' ? 'selected' : ''}>📆 Lặp hàng tuần (chọn thứ)</option>
+                        </select>
                     </div>
-                    <div>
-                        <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Đến ngày (1-31)</label>
-                        <input id="mini-f-to" class="wt-input" type="number" min="0" max="31" value="${existing ? existing.to_day : 31}">
-                    </div>
-                    <div style="display:flex;align-items:flex-end;padding-bottom:8px;">
+                    <div style="padding-bottom:8px;">
                         <label class="wt-row" style="cursor:pointer;font-weight:600;">
                             <input id="mini-f-active" type="checkbox" ${existing ? (existing.is_active ? 'checked' : '') : 'checked'}>
                             <span>Đang bật</span>
                         </label>
                     </div>
                 </div>
+
+                <div id="mini-mode-monthly" class="wt-grid-2 ${curMode === 'monthly_days' ? '' : 'hidden-el'}">
+                    <div>
+                        <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Từ ngày (1-31)</label>
+                        <input id="mini-f-from" class="wt-input" type="number" min="1" max="31" value="${existing ? existing.from_day : 1}">
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Đến ngày (1-31)</label>
+                        <input id="mini-f-to" class="wt-input" type="number" min="1" max="31" value="${existing ? existing.to_day : 31}">
+                    </div>
+                </div>
+
+                <div id="mini-mode-once" class="wt-grid-2 ${curMode === 'once_range' ? '' : 'hidden-el'}">
+                    <div>
+                        <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Từ ngày</label>
+                        <input id="mini-f-start-date" class="wt-input" type="date" value="${esc(curStartDate)}">
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Đến ngày</label>
+                        <input id="mini-f-end-date" class="wt-input" type="date" value="${esc(curEndDate)}">
+                    </div>
+                </div>
+
+                <div id="mini-mode-weekly" class="${curMode === 'weekly' ? '' : 'hidden-el'}">
+                    <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">Chọn các thứ trong tuần</label>
+                    <div class="wt-row" style="gap:6px;flex-wrap:wrap;">
+                        ${weekdayOpts.map((w) => `
+                            <label class="wt-ob-toggle" style="padding:5px 10px;font-size:12px;">
+                                <input type="checkbox" class="mini-f-wd" value="${w.val}" ${curWeekdays.has(w.val) ? 'checked' : ''}>
+                                <span>${w.lbl}</span>
+                            </label>
+                        `).join('')}
+                    </div>
+                </div>
+
+                <div id="mini-mode-daily" class="${curMode === 'daily' ? '' : 'hidden-el'}" style="font-size:12px;color:var(--wt-text-muted);padding:6px 10px;border-radius:8px;background:var(--wt-bg-subtle);border:1px solid var(--wt-border);">
+                    🔁 Thông báo sẽ hiển thị <b>mỗi ngày</b> trên thanh ticker cho đến khi bạn tắt.
+                </div>
+
                 <div>
                     <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Nội dung chi tiết *</label>
                     <textarea id="mini-f-content" class="wt-textarea" required>${esc(existing?.content || '')}</textarea>
@@ -6123,19 +6230,68 @@
                 </div>
             </form>
         `, () => {
+            const modeSel = document.getElementById('mini-f-mode');
+            const syncModeVisibility = () => {
+                const m = modeSel?.value || 'monthly_days';
+                document.getElementById('mini-mode-monthly')?.classList.toggle('hidden-el', m !== 'monthly_days');
+                document.getElementById('mini-mode-once')?.classList.toggle('hidden-el', m !== 'once_range');
+                document.getElementById('mini-mode-weekly')?.classList.toggle('hidden-el', m !== 'weekly');
+                document.getElementById('mini-mode-daily')?.classList.toggle('hidden-el', m !== 'daily');
+            };
+            modeSel?.addEventListener('change', syncModeVisibility);
+
             document.getElementById('mini-f-cancel')?.addEventListener('click', closeModal);
             document.getElementById('wt-mini-form')?.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 try {
+                    const mode = modeSel?.value || 'monthly_days';
+                    let fromDay = Number(document.getElementById('mini-f-from').value) || 1;
+                    let toDay = Number(document.getElementById('mini-f-to').value) || 31;
+                    const rule = { mode };
+
+                    if (mode === 'once_range') {
+                        const sd = document.getElementById('mini-f-start-date')?.value || todayYmd;
+                        const ed = document.getElementById('mini-f-end-date')?.value || sd;
+                        if (ed < sd) {
+                            toast('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.', 'warning');
+                            return;
+                        }
+                        rule.startDate = sd;
+                        rule.endDate = ed;
+                        fromDay = Number(sd.split('-')[2]) || 1;
+                        toDay = Number(ed.split('-')[2]) || 31;
+                    } else if (mode === 'weekly') {
+                        const wds = Array.from(document.querySelectorAll('.mini-f-wd:checked')).map((c) => Number(c.value));
+                        if (!wds.length) {
+                            toast('Vui lòng chọn ít nhất 1 thứ trong tuần.', 'warning');
+                            return;
+                        }
+                        rule.weekdays = wds;
+                        fromDay = 1;
+                        toDay = 31;
+                    } else if (mode === 'daily') {
+                        fromDay = 1;
+                        toDay = 31;
+                    }
+
                     const payload = {
                         subject: document.getElementById('mini-f-subj').value,
-                        from_day: Number(document.getElementById('mini-f-from').value) || 0,
-                        to_day: Number(document.getElementById('mini-f-to').value) || 0,
+                        from_day: fromDay,
+                        to_day: toDay,
                         is_active: document.getElementById('mini-f-active').checked,
                         content: document.getElementById('mini-f-content').value
                     };
-                    if (isEdit) await global.WebToolAPI.updateMiniAnnouncement(existing.id, payload);
-                    else await global.WebToolAPI.createMiniAnnouncement(payload);
+                    let savedRow;
+                    if (isEdit) {
+                        savedRow = await global.WebToolAPI.updateMiniAnnouncement(existing.id, payload);
+                    } else {
+                        savedRow = await global.WebToolAPI.createMiniAnnouncement(payload);
+                    }
+                    const targetId = String(savedRow?.id || existing?.id || '');
+                    if (targetId && global.WebToolAPI?.saveMiniAnnouncementRules) {
+                        const nextRules = { ...(state.miniAnnRules || {}), [targetId]: rule };
+                        state.miniAnnRules = await global.WebToolAPI.saveMiniAnnouncementRules(nextRules);
+                    }
                     toast('Đã lưu thông báo chạy!', 'success');
                     closeModal();
                     await reloadAnnouncements();
@@ -9289,11 +9445,11 @@
         } catch (_) { }
     }
 
-    function pushOnboardAlert(title, body, targetView = 'onboard') {
+    function pushOnboardAlert(title, body, targetView = 'onboard', opts = {}) {
         const item = { id: Date.now() + Math.random(), title, body, at: new Date().toISOString() };
         state.myOnboardAlerts = [item, ...(state.myOnboardAlerts || [])].slice(0, 20);
         updateBadges();
-        toast(`${title}: ${body}`, 'info');
+        toast(`${title}: ${body}`, opts.toastVariant || 'info');
         playNotificationSound();
         try {
             if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
@@ -9350,6 +9506,7 @@
             : null;
 
         const nextMap = new Map();
+        const cacheEvents = [];
         myRows.forEach((r) => {
             const key = `${r.id}_${r.child_appointment_id || r.id}`;
             const startMin = parseTimeToMinutes(r.start) ?? 0;
@@ -9357,6 +9514,9 @@
             const cust = r?.customer?.full_name || r.title || 'Khách hàng';
             const svc = r?.services?.name || '';
             nextMap.set(key, { key, startMin, status, cust, svc, start: r.start });
+            if (status === 'confirmed' || status === 'scheduled') {
+                cacheEvents.push({ key, startMin, startStr: formatMinutes12h(startMin), cust, svc });
+            }
 
             // Detect new or changed Onboard appointments compared to previous snapshot -> push to Bell!
             if (prevSnap) {
@@ -9407,6 +9567,17 @@
         });
 
         state.onboardAlertSnapshot = { date: today, map: nextMap };
+
+        if (!isViewingAs() && global.WebToolAPI?.updateUiPreferences) {
+            const cacheObj = { date: today, events: cacheEvents };
+            const prevJson = JSON.stringify(state.user?.ui_preferences?.myTodayOnboardCache || null);
+            if (prevJson !== JSON.stringify(cacheObj)) {
+                global.WebToolAPI.updateUiPreferences({ myTodayOnboardCache: cacheObj }).then((merged) => {
+                    if (state.user) state.user.ui_preferences = merged;
+                    if (state.realUser) state.realUser.ui_preferences = merged;
+                }).catch(() => {});
+            }
+        }
     }
 
     function parseHHMMToMinutes24(hhmm) {
@@ -13585,7 +13756,7 @@
                 t.endAt = 0;
                 anyFinished = true;
                 try { playNotificationSound(); } catch (_) { }
-                toast(`⏰ Hết giờ timer: "${t.title}"!`, 'warning', 7000);
+                toast(`⏱ [Timer] Hết giờ: "${t.title}"!`, 'warning', 7000);
                 try {
                     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
                         new Notification('⏰ Hết giờ Timer', { body: t.title });
@@ -13660,6 +13831,30 @@
         return m ? `${m[3]}/${m[2]}/${m[1]}` : String(dateStr || '');
     }
 
+    const REM_SENT_KEYS_LS = 'wt4_rem_sent_keys_v1';
+
+    function hasSentReminderKey(key) {
+        if (state.customRemindedKeys.has(key)) return true;
+        try {
+            const map = JSON.parse(localStorage.getItem(REM_SENT_KEYS_LS) || '{}');
+            return Boolean(map && map[key]);
+        } catch (_) { return false; }
+    }
+
+    function markSentReminderKey(key) {
+        state.customRemindedKeys.add(key);
+        try {
+            const now = Date.now();
+            const map = JSON.parse(localStorage.getItem(REM_SENT_KEYS_LS) || '{}') || {};
+            map[key] = now;
+            // Prune keys older than 3 days
+            Object.keys(map).forEach((k) => {
+                if (!Number.isFinite(map[k]) || (now - map[k]) > 3 * 86400000) delete map[k];
+            });
+            localStorage.setItem(REM_SENT_KEYS_LS, JSON.stringify(map));
+        } catch (_) {}
+    }
+
     function checkCustomReminders() {
         const list = state.personalReminders || [];
         if (!list.length) return;
@@ -13679,37 +13874,19 @@
             // Stage 1: Pre-reminder (remindBeforeMin)
             if (rem.remindBeforeMin > 0 && diffMin >= 1 && diffMin <= rem.remindBeforeMin) {
                 const preKey = `${rem.id}:${rem.date}:${rem.time}:pre:${rem.remindBeforeMin}`;
-                if (!state.customRemindedKeys.has(preKey)) {
-                    state.customRemindedKeys.add(preKey);
-                    const preTitle = `⏰ Sắp tới nhắc hẹn (còn ${diffMin} phút): ${rem.title}`;
-                    pushOnboardAlert(preTitle, body, 'reminders');
-                    if (rem.notifyEmail || rem.notifyChat) {
-                        sendExternalReminderNotification({
-                            title: preTitle,
-                            body: rem.note || '',
-                            timeLabel: timeDesc,
-                            priority: rem.priority,
-                            channels: { email: Boolean(rem.notifyEmail), chat: Boolean(rem.notifyChat) }
-                        }).catch(() => { });
-                    }
+                if (!hasSentReminderKey(preKey)) {
+                    markSentReminderKey(preKey);
+                    const preTitle = `⏰ [Báo thức • Sắp tới ${diffMin}p] ${rem.title}`;
+                    pushOnboardAlert(preTitle, body, 'reminders', { skipExternalDelivery: true, toastVariant: 'warning' });
                 }
             }
             // Stage 2: Exact due time (-2 <= diffMin <= 0)
             if (diffMin <= 0 && diffMin >= -2) {
                 const dueKey = `${rem.id}:${rem.date}:${rem.time}:due`;
-                if (!state.customRemindedKeys.has(dueKey)) {
-                    state.customRemindedKeys.add(dueKey);
-                    const dueTitle = `🔔 ĐẾN GIỜ NHẮC HẸN: ${rem.title}`;
-                    pushOnboardAlert(dueTitle, body, 'reminders');
-                    if (rem.notifyEmail || rem.notifyChat) {
-                        sendExternalReminderNotification({
-                            title: dueTitle,
-                            body: rem.note || '',
-                            timeLabel: timeDesc,
-                            priority: rem.priority,
-                            channels: { email: Boolean(rem.notifyEmail), chat: Boolean(rem.notifyChat) }
-                        }).catch(() => { });
-                    }
+                if (!hasSentReminderKey(dueKey)) {
+                    markSentReminderKey(dueKey);
+                    const dueTitle = `🔔 [Báo thức] Đến giờ: ${rem.title}`;
+                    pushOnboardAlert(dueTitle, body, 'reminders', { skipExternalDelivery: true, toastVariant: 'warning' });
                 }
             }
         });
@@ -14394,6 +14571,7 @@
                 if (saveBtn) saveBtn.disabled = true;
                 try {
                     const now = Date.now();
+                    let savedId = isEdit ? existing.id : `rem_${now}_${Math.random().toString(36).slice(2, 6)}`;
                     if (isEdit) {
                         state.personalReminders = state.personalReminders.map((r) => r.id === existing.id
                             ? { ...r, title, date, time, timezone, remindBeforeMin, repeat, priority, notifyEmail, notifyChat, note, updatedAt: now }
@@ -14401,11 +14579,22 @@
                         );
                     } else {
                         state.personalReminders.unshift({
-                            id: `rem_${now}_${Math.random().toString(36).slice(2, 6)}`,
+                            id: savedId,
                             title, note, date, time, timezone, repeat, remindBeforeMin, priority,
                             notifyEmail, notifyChat,
                             completed: false, completedAt: null, createdAt: now, updatedAt: now
                         });
+                    }
+                    // If created/edited when already inside the pre-reminder window, don't immediately fire pre-reminder
+                    const savedRem = state.personalReminders.find((r) => r.id === savedId);
+                    if (savedRem && savedRem.remindBeforeMin > 0) {
+                        const targetMs = getReminderTargetMs(savedRem);
+                        if (Number.isFinite(targetMs)) {
+                            const diffMin = Math.round((targetMs - Date.now()) / 60000);
+                            if (diffMin >= 1 && diffMin <= savedRem.remindBeforeMin) {
+                                markSentReminderKey(`${savedRem.id}:${savedRem.date}:${savedRem.time}:pre:${savedRem.remindBeforeMin}`);
+                            }
+                        }
                     }
                     await savePersonalRemindersPrefs();
                     checkCustomReminders();
@@ -14484,6 +14673,17 @@
 
         el.innerHTML = `
             <div class="wt-stack-md">
+                <!-- Global Reminders Settings Header -->
+                <div class="wt-card" style="padding:10px 14px;">
+                    <div class="wt-row-between" style="gap:8px;flex-wrap:wrap;">
+                        <div>
+                            <div style="font-size:13.5px;font-weight:800;">⏰ Quản lý nhắc hẹn</div>
+                            <div style="font-size:11.5px;color:var(--wt-text-muted);">Cài đặt chung áp dụng cho cả 6 thẻ Nhóm mặc định, Timer &amp; Báo thức.</div>
+                        </div>
+                        <button type="button" id="rem-delivery-btn" class="wt-btn wt-btn-sm wt-btn-primary" title="Cài đặt âm thanh, Email, Google Chat &amp; Test thông báo">⚙️ Cài đặt chung (Âm thanh, Email &amp; Chat)</button>
+                    </div>
+                </div>
+
                 <!-- Automatic System Reminders Hub -->
                 ${(() => {
                     const me = getMonthEndAutoRemindersState();
@@ -14585,7 +14785,6 @@
                         </div>
                         <div class="wt-row" style="gap:8px;flex:1;justify-content:flex-end;min-width:220px;">
                             <input id="rem-search-input" class="wt-input" style="max-width:220px;flex:1;min-width:130px;padding:6px 10px;font-size:12.5px;" type="text" placeholder="🔍 Tìm nhắc hẹn..." value="${esc(state.remindersSearch || '')}">
-                            <button type="button" id="rem-delivery-btn" class="wt-btn wt-btn-sm" title="Cài đặt âm thanh, Email, Google Chat &amp; Test thông báo">⚙️ Cài đặt</button>
                             <button type="button" id="rem-add-btn" class="wt-btn wt-btn-primary wt-btn-sm" ${isViewingAs() ? 'disabled' : ''}>➕ Tạo nhắc hẹn</button>
                         </div>
                     </div>
@@ -17156,11 +17355,20 @@
     // ========================================================================
 
     const TEAM_GROUPS = [
-        { value: 'SS-01', short: 'SS-01', label: 'SS-01 — Quản lý: Long Ngô' },
-        { value: 'SS-02', short: 'SS-02', label: 'SS-02 — Quản lý: Trà' },
-        { value: 'SS-03', short: 'SS-03', label: 'SS-03 — Quản lý: Vinh' },
-        { value: 'ALL', short: 'Quản lý 3 team', label: 'Quản lý cả 3 nhóm (SS-01, SS-02, SS-03) — Nhật' }
+        { value: 'SS-01', short: 'Team SS-01', label: 'Team SS-01 — Quản lý: Long Ngô' },
+        { value: 'SS-02', short: 'Team SS-02', label: 'Team SS-02 — Quản lý: Trà' },
+        { value: 'SS-03', short: 'Team SS-03', label: 'Team SS-03 — Quản lý: Vinh' },
+        { value: 'ALL', short: 'Quản lý 3 team', label: 'Quản lý cả 3 team (Team SS-01, Team SS-02, Team SS-03) — Nhật' }
     ];
+
+    function stripStaffCodePrefix(raw) {
+        return String(raw || '').trim().replace(/^ss-\s*/i, '');
+    }
+
+    function formatStaffCodeWithPrefix(raw) {
+        const num = stripStaffCodePrefix(raw);
+        return num ? `SS-${num}` : '';
+    }
 
     function getTeamGroupShortLabel(val) {
         const found = TEAM_GROUPS.find((g) => g.value === val);
@@ -17216,7 +17424,10 @@
                         </div>
                         <div>
                             <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Mã nhân viên</label>
-                            <input id="mpf-code" class="wt-input" value="${esc(acc.staff_code || '')}" maxlength="20">
+                            <div style="display:flex;align-items:center;">
+                                <span style="padding:7px 10px;border-radius:10px 0 0 10px;border:1px solid var(--wt-border);border-right:none;background:var(--wt-bg-subtle);color:var(--wt-accent);font-weight:700;font-size:12.5px;line-height:1.4;user-select:none;">SS-</span>
+                                <input id="mpf-code" class="wt-input" style="border-radius:0 10px 10px 0;flex:1;" value="${esc(stripStaffCodePrefix(acc.staff_code || ''))}" maxlength="16" placeholder="15">
+                            </div>
                         </div>
                     </div>
                     <div>
@@ -17304,7 +17515,7 @@
                 const updated = await global.WebToolAPI.updateUser(acc.id, {
                     nickname: document.getElementById('mpf-nickname').value,
                     full_name: document.getElementById('mpf-fullname').value,
-                    staff_code: document.getElementById('mpf-code').value,
+                    staff_code: formatStaffCodeWithPrefix(document.getElementById('mpf-code').value),
                     ui_preferences: {
                         teamGroup: document.getElementById('mpf-team')?.value || '',
                         smsNameVn: document.getElementById('mpf-name-vn')?.value.trim() || '',
@@ -17395,7 +17606,10 @@
                             </div>
                             <div>
                                 <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;">Mã nhân viên</label>
-                                <input id="pf-code" class="wt-input" value="${esc(u.staff_code)}" maxlength="20">
+                                <div style="display:flex;align-items:center;">
+                                    <span style="padding:7px 10px;border-radius:10px 0 0 10px;border:1px solid var(--wt-border);border-right:none;background:var(--wt-bg-subtle);color:var(--wt-accent);font-weight:700;font-size:12.5px;line-height:1.4;user-select:none;">SS-</span>
+                                    <input id="pf-code" class="wt-input" style="border-radius:0 10px 10px 0;flex:1;" value="${esc(stripStaffCodePrefix(u.staff_code))}" maxlength="16" placeholder="15">
+                                </div>
                             </div>
                         </div>
                         <div>
@@ -17695,7 +17909,7 @@
                 const updated = await global.WebToolAPI.updateOwnProfile({
                     nickname: document.getElementById('pf-nickname').value,
                     full_name: document.getElementById('pf-fullname').value,
-                    staff_code: document.getElementById('pf-code').value
+                    staff_code: formatStaffCodeWithPrefix(document.getElementById('pf-code').value)
                 });
                 const mergedPrefs = await global.WebToolAPI.updateUiPreferences({
                     teamGroup: document.getElementById('pf-team-group')?.value || '',
@@ -17765,12 +17979,14 @@
     }
 
     async function reloadAnnouncements() {
-        const [anns, minis] = await Promise.all([
+        const [anns, minis, miniRules] = await Promise.all([
             global.WebToolAPI.getAnnouncementsDetailed(),
-            global.WebToolAPI.getMiniAnnouncements()
+            global.WebToolAPI.getMiniAnnouncements(),
+            global.WebToolAPI.getMiniAnnouncementRules ? global.WebToolAPI.getMiniAnnouncementRules().catch(() => ({})) : Promise.resolve({})
         ]);
         state.announcements = anns;
         state.miniAnnouncements = minis;
+        state.miniAnnRules = miniRules || {};
         renderTicker();
         updateBadges();
         if (state.activeView === 'announcements' || state.activeView === 'dashboard') renderActiveView();
@@ -17800,7 +18016,7 @@
             if (hb && hb.ip) state.myPublicIp = hb.ip;
         }).catch(() => {});
 
-        const [mainRes, docs, tags, sharedSms, anns, refreshRes, privateConfig, reqs, users, sessions, ipWl, logoutRules, guestPwd, onboardFetchCfg, reminderGasCfg] = await Promise.all([
+        const [mainRes, docs, tags, sharedSms, anns, refreshRes, privateConfig, reqs, users, sessions, ipWl, logoutRules, guestPwd, onboardFetchCfg, reminderGasCfg, miniRules] = await Promise.all([
             global.WebToolAPI.initMainInterface(),
             global.WebToolAPI.getMoreDocuments(),
             global.WebToolAPI.getDocumentTags(),
@@ -17815,12 +18031,14 @@
             global.WebToolAPI.getForceLogoutRules().catch(() => ({ devices: {}, users: {} })),
             isManagerOrAdmin() ? global.WebToolAPI.getGuestPassword().catch(() => '') : Promise.resolve(''),
             global.WebToolAPI.getOnboardFetchConfig().catch(() => ({ intervalSeconds: 60, updatedBy: '', updatedAt: 0 })),
-            global.WebToolAPI.getReminderGasConfig ? global.WebToolAPI.getReminderGasConfig().catch(() => ({ gasUrl: '', gasSecret: '', updatedBy: '', updatedAt: 0 })) : Promise.resolve({ gasUrl: '', gasSecret: '', updatedBy: '', updatedAt: 0 })
+            global.WebToolAPI.getReminderGasConfig ? global.WebToolAPI.getReminderGasConfig().catch(() => ({ gasUrl: '', gasSecret: '', updatedBy: '', updatedAt: 0 })) : Promise.resolve({ gasUrl: '', gasSecret: '', updatedBy: '', updatedAt: 0 }),
+            global.WebToolAPI.getMiniAnnouncementRules ? global.WebToolAPI.getMiniAnnouncementRules().catch(() => ({})) : Promise.resolve({})
         ]);
 
         state.profileLinks = mainRes.profile || [];
         state.otherLinks = mainRes.otherDocuments || [];
         state.miniAnnouncements = mainRes.miniAnnouncements || [];
+        state.miniAnnRules = miniRules || {};
         state.documents = docs.map(parseDocRow);
         state.tags = tags;
         state.sharedSms = sharedSms;

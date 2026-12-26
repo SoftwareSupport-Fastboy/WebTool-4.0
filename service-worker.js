@@ -1,4 +1,4 @@
-const CACHE_NAME = 'webtool4-supabase-v6';
+const CACHE_NAME = 'webtool4-supabase-v15';
 
 self.addEventListener('install', (event) => {
     self.skipWaiting();

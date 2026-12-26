@@ -1703,6 +1703,30 @@
             return true;
         },
 
+        async getMiniAnnouncementRules() {
+            const client = requireClient();
+            const { data, error } = await client
+                .from(TABLES.appSettings)
+                .select('value')
+                .eq('key', 'mini_ann_rules')
+                .maybeSingle();
+            if (error || !data || !data.value) return {};
+            let val = data.value;
+            if (typeof val === 'string') {
+                try { val = JSON.parse(val); } catch (_) { return {}; }
+            }
+            return (val && typeof val === 'object') ? val : {};
+        },
+
+        async saveMiniAnnouncementRules(rulesMap) {
+            const client = requireClient();
+            const { error } = await client
+                .from(TABLES.appSettings)
+                .upsert({ key: 'mini_ann_rules', value: rulesMap || {} }, { onConflict: 'key' });
+            if (error) throw mapSupabaseError(error, 'Không thể lưu lịch hiển thị thông báo.');
+            return rulesMap || {};
+        },
+
         // ====================================================================
         // MORE DOCUMENTS & REQUEST / APPROVAL WORKFLOW
         // ====================================================================

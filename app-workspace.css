@@ -1979,18 +1979,65 @@ html[data-theme="dark"] .role-Inactive {
     display: flex;
     align-items: center;
     gap: 10px;
-    overflow-x: auto;
+    overflow: hidden;
     white-space: nowrap;
+}
+
+.wt-ticker-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--wt-accent);
+    flex-shrink: 0;
+}
+
+.wt-ticker-viewport {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%);
+}
+
+.wt-ticker-track {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 100%;
+    animation: wtTickerMarquee 22s linear infinite;
+}
+
+.wt-ticker-bar:hover .wt-ticker-track {
+    animation-play-state: paused;
+}
+
+@keyframes wtTickerMarquee {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-100%); }
+}
+
+.wt-ticker-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--wt-accent);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
+    animation: wtTickerPulse 1.8s infinite;
+}
+
+@keyframes wtTickerPulse {
+    0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.65); }
+    70% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
 }
 
 .wt-ticker-chip {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 11px;
+    gap: 7px;
+    padding: 4px 12px;
     border-radius: 999px;
     background: var(--wt-bg-elevated);
-    border: 1px solid var(--wt-border);
+    border: 1px solid color-mix(in srgb, var(--wt-accent) 40%, var(--wt-border));
     color: var(--wt-text);
     font-size: 12.5px;
     font-weight: 600;
@@ -2441,7 +2488,8 @@ html[data-theme="dark"] .role-Inactive {
 
 .wt-doc-content a,
 .wt-doc-title a,
-.wt-ann-body a {
+.wt-ann-body a,
+.wt-dock-info-card a {
     color: var(--wt-accent);
     word-break: break-all;
 }
@@ -6427,6 +6475,7 @@ html.wt-font-scaled .wt-doc-desc {
 
 .wt-rem-timer-card {
     padding: 12px 14px;
+    border-left: 3px solid #a78bfa;
 }
 
 .wt-rem-timer-form {
