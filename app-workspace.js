@@ -13693,9 +13693,6 @@
         const h = isEdit ? (existingTimer.hours || 0) : 0;
         const m = isEdit ? (existingTimer.minutes || 0) : 15;
         const s = isEdit ? (existingTimer.seconds || 0) : 0;
-        const dp = getReminderDeliveryPrefs();
-        const chkEmail = isEdit ? Boolean(existingTimer.notifyEmail) : Boolean(dp.emailEnabled);
-        const chkChat = isEdit ? Boolean(existingTimer.notifyChat) : Boolean(dp.chatEnabled);
         openModal(
             isEdit ? `✏️ Chỉnh sửa Timer` : `⏱ Tạo Timer mới`,
             `
@@ -13718,16 +13715,6 @@
                             <input id="tm-modal-secs" class="wt-input" type="number" min="0" max="59" value="${s}" style="text-align:center;">
                         </div>
                     </div>
-                    <div class="wt-row" style="gap:14px;flex-wrap:wrap;padding-top:2px;">
-                        <label class="wt-row" style="gap:6px;font-size:12.5px;cursor:pointer;">
-                            <input id="tm-modal-email" type="checkbox" ${chkEmail ? 'checked' : ''}>
-                            <span>📧 Gửi Email khi hết giờ</span>
-                        </label>
-                        <label class="wt-row" style="gap:6px;font-size:12.5px;cursor:pointer;">
-                            <input id="tm-modal-chat" type="checkbox" ${chkChat ? 'checked' : ''}>
-                            <span>💬 Gửi Google Chat khi hết giờ</span>
-                        </label>
-                    </div>
                     <div class="wt-row" style="justify-content:flex-end;gap:8px;padding-top:4px;">
                         <button type="button" class="wt-btn" id="tm-modal-cancel">Hủy</button>
                         <button type="submit" class="wt-btn">💾 ${isEdit ? 'Lưu thay đổi' : 'Tạo sẵn'}</button>
@@ -13742,8 +13729,6 @@
                     const hours = Math.max(0, Math.min(99, parseInt(document.getElementById('tm-modal-hours')?.value, 10) || 0));
                     const minutes = Math.max(0, Math.min(59, parseInt(document.getElementById('tm-modal-mins')?.value, 10) || 0));
                     const seconds = Math.max(0, Math.min(59, parseInt(document.getElementById('tm-modal-secs')?.value, 10) || 0));
-                    const notifyEmail = Boolean(document.getElementById('tm-modal-email')?.checked);
-                    const notifyChat = Boolean(document.getElementById('tm-modal-chat')?.checked);
                     const durationSec = (hours * 3600) + (minutes * 60) + seconds;
                     if (durationSec <= 0) {
                         toast('Vui lòng nhập thời gian lớn hơn 0 giây.', 'warning');
@@ -13758,9 +13743,7 @@
                         durationSec,
                         status: autoStart ? 'running' : 'idle',
                         remainingSec: durationSec,
-                        endAt: autoStart ? Date.now() + durationSec * 1000 : 0,
-                        notifyEmail,
-                        notifyChat
+                        endAt: autoStart ? Date.now() + durationSec * 1000 : 0
                     });
                     if (isEdit) {
                         state.reminderTimers = (state.reminderTimers || []).map((x) => x.id === existingTimer.id ? nextItem : x);
@@ -13820,8 +13803,8 @@
                 } catch (_) { }
                 if (!isViewingAs() && (now - finishedAtMs) <= 15000) {
                     const dp = getReminderDeliveryPrefs();
-                    const sendEmail = Boolean((t.notifyEmail === true || dp.emailEnabled) && dp.emailTo);
-                    const sendChat = Boolean((t.notifyChat === true || dp.chatEnabled) && getEffectiveChatWebhookUrl());
+                    const sendEmail = Boolean(dp.emailEnabled && dp.emailTo);
+                    const sendChat = Boolean(dp.chatEnabled && getEffectiveChatWebhookUrl());
                     if (sendEmail || sendChat) {
                         const vnTime = new Intl.DateTimeFormat('vi-VN', {
                             timeZone: 'Asia/Ho_Chi_Minh',
@@ -14087,6 +14070,9 @@
 
         openModal('⚙️ Cài đặt nhắc hẹn (Âm thanh, Email & Chat)', `
             <form id="wt-rem-delivery-form" class="wt-stack-md">
+                <div style="font-size:12px;color:var(--wt-text-secondary);padding:8px 12px;border-radius:8px;background:var(--wt-bg-subtle);border:1px solid var(--wt-border);">
+                    ⏱️ <b>Lưu ý:</b> Cài đặt bên dưới áp dụng chung cho toàn bộ Nhóm mặc định, Timer &amp; Báo thức. Thông báo qua <b>Email / Google Chat</b> có thể <b>delay 1–2 phút</b> khi chạy ngầm.
+                </div>
                 <div class="wt-row-between" style="padding:10px 14px;border-radius:10px;background:var(--wt-bg-subtle);border:1px solid var(--wt-border);gap:10px;flex-wrap:wrap;">
                     <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;">
                         <input id="rem-cfg-sound-on" type="checkbox" ${sp.enabled ? 'checked' : ''}>
@@ -14554,7 +14540,7 @@
 
                 <details style="padding:9px 11px;border-radius:9px;background:var(--wt-bg-subtle);border:1px solid var(--wt-border);" ${openAdvanced ? 'open' : ''}>
                     <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--wt-text-secondary);">
-                        ⚙️ Tùy chọn thêm (Nhắc trước • Lặp lại • Mức độ • Email / Chat)
+                        ⚙️ Tùy chọn thêm (Nhắc trước • Lặp lại • Mức độ)
                     </summary>
                     <div class="wt-stack-md" style="margin-top:10px;">
                         <div class="wt-grid-3" style="gap:8px;">
@@ -14584,20 +14570,6 @@
                                     <option value="high" ${existing?.priority === 'high' ? 'selected' : ''}>🔴 Quan trọng</option>
                                 </select>
                             </div>
-                        </div>
-                        <div class="wt-row" style="gap:14px;flex-wrap:wrap;font-size:12px;">
-                            <label style="display:inline-flex;align-items:center;gap:5px;opacity:0.8;">
-                                <input type="checkbox" checked disabled>
-                                <span>🔔 Web</span>
-                            </label>
-                            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-                                <input id="rem-f-email" type="checkbox" ${chkEmail ? 'checked' : ''}>
-                                <span>📧 Email</span>
-                            </label>
-                            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-                                <input id="rem-f-chat" type="checkbox" ${chkChat ? 'checked' : ''}>
-                                <span>💬 Google Chat</span>
-                            </label>
                         </div>
                     </div>
                 </details>
@@ -14642,8 +14614,6 @@
                 const remindBeforeMin = Number(document.getElementById('rem-f-before')?.value || 0);
                 const repeat = document.getElementById('rem-f-repeat')?.value || 'none';
                 const priority = document.getElementById('rem-f-prio')?.value === 'high' ? 'high' : 'normal';
-                const notifyEmail = Boolean(document.getElementById('rem-f-email')?.checked);
-                const notifyChat = Boolean(document.getElementById('rem-f-chat')?.checked);
                 const note = (document.getElementById('rem-f-note')?.value || '').trim();
 
                 if (!title || !date || !time) {
@@ -14658,14 +14628,14 @@
                     let savedId = isEdit ? existing.id : `rem_${now}_${Math.random().toString(36).slice(2, 6)}`;
                     if (isEdit) {
                         state.personalReminders = state.personalReminders.map((r) => r.id === existing.id
-                            ? { ...r, title, date, time, timezone, remindBeforeMin, repeat, priority, notifyEmail, notifyChat, note, updatedAt: now }
+                            ? { ...r, title, date, time, timezone, remindBeforeMin, repeat, priority, note, updatedAt: now }
                             : r
                         );
                     } else {
                         state.personalReminders.unshift({
                             id: savedId,
                             title, note, date, time, timezone, repeat, remindBeforeMin, priority,
-                            notifyEmail, notifyChat,
+                            notifyEmail: false, notifyChat: false,
                             completed: false, completedAt: null, createdAt: now, updatedAt: now
                         });
                     }
@@ -14762,7 +14732,7 @@
                     <div class="wt-row-between" style="gap:8px;flex-wrap:wrap;">
                         <div>
                             <div style="font-size:13.5px;font-weight:800;">⏰ Quản lý nhắc hẹn</div>
-                            <div style="font-size:11.5px;color:var(--wt-text-muted);">Cài đặt chung áp dụng cho cả 6 thẻ Nhóm mặc định, Timer &amp; Báo thức.</div>
+                            <div style="font-size:11.5px;color:var(--wt-text-muted);">Cài đặt chung áp dụng cho cả 6 thẻ Nhóm mặc định, Timer &amp; Báo thức. Thông báo Email / Google Chat có thể delay 1–2 phút.</div>
                         </div>
                         <button type="button" id="rem-delivery-btn" class="wt-btn wt-btn-sm wt-btn-primary" title="Cài đặt âm thanh, Email, Google Chat &amp; Test thông báo">⚙️ Cài đặt chung (Âm thanh, Email &amp; Chat)</button>
                     </div>
@@ -14776,19 +14746,19 @@
                         <div class="wt-rem-sys-grid">
                             <div class="wt-card wt-rem-sys-card">
                                 <div class="wt-row-between" style="gap:6px;">
-                                    <span style="font-size:12.5px;font-weight:800;">🕒 Check-in / Check-out (CT &amp; HCM)</span>
+                                    <span style="font-size:12.5px;font-weight:800;">🕒 Check-in / Check-out (T2–T6 Central)</span>
                                     <button type="button" id="rem-go-profile" class="wt-btn wt-btn-sm" style="padding:2px 8px;font-size:11px;">Chỉnh giờ →</button>
                                 </div>
                                 <div style="font-size:12px;color:var(--wt-text-secondary);line-height:1.5;">
                                     ${ws !== null || we !== null
-                                        ? `${ws !== null ? `<div>🟢 Vào: <b>${esc(formatCtWithHcm(ws))}</b></div>` : ''}${we !== null ? `<div>🔵 Ra: <b>${esc(formatCtWithHcm(we))}</b></div>` : ''}`
-                                        : `<span style="color:var(--wt-text-muted);">Chưa đặt giờ làm — bấm Chỉnh giờ để bật nhắc tự động.</span>`}
+                                        ? `${ws !== null ? `<div>🟢 Vào: <b>${esc(formatCtWithHcm(ws))}</b></div>` : ''}${we !== null ? `<div>🔵 Ra: <b>${esc(formatCtWithHcm(we))}</b></div>` : ''}<div style="font-size:11px;color:var(--wt-text-muted);margin-top:2px;">📅 Áp dụng: Thứ 2 – Thứ 6 (Central)</div>`
+                                        : `<span style="color:var(--wt-text-muted);">Chưa đặt giờ làm — bấm Chỉnh giờ để bật nhắc tự động (Thứ 2 – Thứ 6 Central).</span>`}
                                 </div>
                             </div>
 
                             <div class="wt-card wt-rem-sys-card">
                                 <div class="wt-row-between" style="gap:6px;">
-                                    <span style="font-size:12.5px;font-weight:800;">📋 Báo Cáo "Daily Report"</span>
+                                    <span style="font-size:12.5px;font-weight:800;">📋 Báo Cáo "Daily Report" (T2–T6 Central)</span>
                                     <span class="wt-rem-tag">Tự động -30p</span>
                                 </div>
                                 <div style="font-size:12px;color:var(--wt-text-secondary);line-height:1.5;">
@@ -14896,8 +14866,6 @@
                                                 ${r.priority === 'high' ? `<span class="wt-rem-tag is-high">🔴 Quan trọng</span>` : ''}
                                                 ${repLabel ? `<span class="wt-rem-tag">${esc(repLabel)}</span>` : ''}
                                                 ${r.remindBeforeMin > 0 ? `<span class="wt-rem-tag">🔔 Trước ${r.remindBeforeMin}p</span>` : ''}
-                                                ${r.notifyEmail ? `<span class="wt-rem-tag">📧 Mail</span>` : ''}
-                                                ${r.notifyChat ? `<span class="wt-rem-tag">💬 Chat</span>` : ''}
                                                 ${formatCountdownPill(r)}
                                             </div>
                                         </div>
