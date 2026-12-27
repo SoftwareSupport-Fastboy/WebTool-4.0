@@ -1321,7 +1321,7 @@
                         <div class="wt-nav-section-label">Vận hành &amp; Lịch</div>
                         ${navBtn('onboard', '📅', 'Lịch Onboard')}
                         ${navBtn('schedule', '🗓', 'Lịch trực')}
-                        ${navBtn('reminders', '⏰', 'Nhắc hẹn', 'badge-nav-reminders')}
+                        ${navBtn('reminders', '⏰', 'Nhắc hẹn')}
                         ${navBtn('tools', '🛠', 'Handy Tools')}
 
                         <div class="wt-nav-section-label">Giải trí</div>
@@ -3829,13 +3829,6 @@
         if (navUsers) {
             navUsers.textContent = String(pendingUsers);
             navUsers.className = 'wt-nav-badge wt-nav-badge-warn' + (pendingUsers === 0 ? ' hidden-el' : '');
-        }
-
-        const activeRemCount = (state.personalReminders || []).filter((r) => !r.completed).length;
-        const navRem = document.getElementById('badge-nav-reminders');
-        if (navRem) {
-            navRem.textContent = activeRemCount > 99 ? '99+' : String(activeRemCount);
-            navRem.classList.toggle('hidden-el', activeRemCount === 0);
         }
 
         const newFeedbacks = (state.feedbacks || []).filter((f) => f.status === 'new').length;
@@ -9734,19 +9727,39 @@
         if (startMin === null && endMin === null) return;
 
         const today = getHoustonTodayStr();
+        const prevToday = (() => {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'America/Chicago',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).formatToParts(new Date(Date.now() - 86400000));
+            const m = {};
+            parts.forEach((p) => { m[p.type] = p.value; });
+            return `${m.year}-${m.month}-${m.day}`;
+        })();
+        const ctDayShort = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/Chicago',
+            weekday: 'short'
+        }).format(new Date());
+        const ctDow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(ctDayShort);
+        const prevCtDow = (ctDow + 6) % 7;
+        const isTodayWorkdayCT = (ctDow >= 1 && ctDow <= 5);
+        const isPrevWorkdayCT = (prevCtDow >= 1 && prevCtDow <= 5);
+        const isOvernight = (startMin !== null && endMin !== null && endMin <= startMin);
         const nowMin = getHoustonNowMinutes();
         if (!(state.workShiftRemindedKeys instanceof Set)) {
             state.workShiftRemindedKeys = new Set();
         }
 
-        const fireStage = (stageKey, title, body) => {
-            const fullKey = `${today}:${stageKey}`;
+        const fireStage = (stageKey, title, body, dateKey = today) => {
+            const fullKey = `${dateKey}:${stageKey}`;
             if (state.workShiftRemindedKeys.has(fullKey)) return;
             state.workShiftRemindedKeys.add(fullKey);
             pushOnboardAlert(title, body, 'reminders');
         };
 
-        if (startMin !== null) {
+        if (startMin !== null && isTodayWorkdayCT) {
             const diff = startMin - nowMin; // positive = before start, negative = after start
             const labelDual = formatCtWithHcm(startMin);
             if (diff >= 1 && diff <= 15) {
@@ -9771,33 +9784,56 @@
         }
 
         if (endMin !== null) {
-            const diff = endMin - nowMin;
-            const labelDual = formatCtWithHcm(endMin);
-            if (diff >= 28 && diff <= 30) {
-                fireStage(
-                    `dailyreport:${endMin}:-30m`,
-                    '📋 Nhắc làm Báo Cáo "Daily Report"',
-                    `Còn ${diff} phút nữa hết ca (Check-out lúc ${labelDual}). Nhớ hoàn thành Daily Report trước khi tan ca nhé!`
-                );
+            const rawDiffE = endMin - nowMin;
+            let diff = rawDiffE;
+            if (diff > 720) diff -= 1440;
+            if (diff < -720) diff += 1440;
+
+            let checkoutShiftValid = false;
+            let checkoutDateKey = today;
+            if (rawDiffE < -720) {
+                checkoutShiftValid = isTodayWorkdayCT;
+                checkoutDateKey = today;
+            } else if (rawDiffE > 720) {
+                checkoutShiftValid = isPrevWorkdayCT;
+                checkoutDateKey = prevToday;
+            } else {
+                checkoutShiftValid = isOvernight ? isPrevWorkdayCT : isTodayWorkdayCT;
+                checkoutDateKey = isOvernight ? prevToday : today;
             }
-            if (diff >= 1 && diff <= 15) {
-                fireStage(
-                    `checkout:${endMin}:-15m`,
-                    `⏰ Nhắc Check-out (còn ${diff} phút)`,
-                    `Ca làm việc của bạn kết thúc lúc ${labelDual}.`
-                );
-            } else if (diff <= 0 && diff >= -1) {
-                fireStage(
-                    `checkout:${endMin}:0m`,
-                    '🔵 ĐẾN GIỜ Check-out!',
-                    `Đã đến giờ tan ca ${labelDual} — nhớ Check-out trước khi nghỉ nhé!`
-                );
-            } else if (diff <= -5 && diff >= -6) {
-                fireStage(
-                    `checkout:${endMin}:+5m`,
-                    '⚠️ Quá giờ Check-out 5 phút!',
-                    `Ca làm việc kết thúc lúc ${labelDual} — kiểm tra lại xem bạn đã Check-out chưa nhé!`
-                );
+
+            if (checkoutShiftValid) {
+                const labelDual = formatCtWithHcm(endMin);
+                if (diff >= 28 && diff <= 30) {
+                    fireStage(
+                        `dailyreport:${endMin}:-30m`,
+                        '📋 Nhắc làm Báo Cáo "Daily Report"',
+                        `Còn ${diff} phút nữa hết ca (Check-out lúc ${labelDual}). Nhớ hoàn thành Daily Report trước khi tan ca nhé!`,
+                        checkoutDateKey
+                    );
+                }
+                if (diff >= 1 && diff <= 15) {
+                    fireStage(
+                        `checkout:${endMin}:-15m`,
+                        `⏰ Nhắc Check-out (còn ${diff} phút)`,
+                        `Ca làm việc của bạn kết thúc lúc ${labelDual}.`,
+                        checkoutDateKey
+                    );
+                } else if (diff <= 0 && diff >= -1) {
+                    fireStage(
+                        `checkout:${endMin}:0m`,
+                        '🔵 ĐẾN GIỜ Check-out!',
+                        `Đã đến giờ tan ca ${labelDual} — nhớ Check-out trước khi nghỉ nhé!`,
+                        checkoutDateKey
+                    );
+                } else if (diff <= -5 && diff >= -6) {
+                    fireStage(
+                        `checkout:${endMin}:+5m`,
+                        '⚠️ Quá giờ Check-out 5 phút!',
+                        `Ca làm việc kết thúc lúc ${labelDual} — kiểm tra lại xem bạn đã Check-out chưa nhé!`,
+                        checkoutDateKey
+                    );
+                }
             }
         }
     }
@@ -13535,7 +13571,9 @@
             durationSec,
             status,
             remainingSec,
-            endAt
+            endAt,
+            notifyEmail: Boolean(t.notifyEmail),
+            notifyChat: Boolean(t.notifyChat)
         };
     }
 
@@ -13655,6 +13693,9 @@
         const h = isEdit ? (existingTimer.hours || 0) : 0;
         const m = isEdit ? (existingTimer.minutes || 0) : 15;
         const s = isEdit ? (existingTimer.seconds || 0) : 0;
+        const dp = getReminderDeliveryPrefs();
+        const chkEmail = isEdit ? Boolean(existingTimer.notifyEmail) : Boolean(dp.emailEnabled);
+        const chkChat = isEdit ? Boolean(existingTimer.notifyChat) : Boolean(dp.chatEnabled);
         openModal(
             isEdit ? `✏️ Chỉnh sửa Timer` : `⏱ Tạo Timer mới`,
             `
@@ -13677,6 +13718,16 @@
                             <input id="tm-modal-secs" class="wt-input" type="number" min="0" max="59" value="${s}" style="text-align:center;">
                         </div>
                     </div>
+                    <div class="wt-row" style="gap:14px;flex-wrap:wrap;padding-top:2px;">
+                        <label class="wt-row" style="gap:6px;font-size:12.5px;cursor:pointer;">
+                            <input id="tm-modal-email" type="checkbox" ${chkEmail ? 'checked' : ''}>
+                            <span>📧 Gửi Email khi hết giờ</span>
+                        </label>
+                        <label class="wt-row" style="gap:6px;font-size:12.5px;cursor:pointer;">
+                            <input id="tm-modal-chat" type="checkbox" ${chkChat ? 'checked' : ''}>
+                            <span>💬 Gửi Google Chat khi hết giờ</span>
+                        </label>
+                    </div>
                     <div class="wt-row" style="justify-content:flex-end;gap:8px;padding-top:4px;">
                         <button type="button" class="wt-btn" id="tm-modal-cancel">Hủy</button>
                         <button type="submit" class="wt-btn">💾 ${isEdit ? 'Lưu thay đổi' : 'Tạo sẵn'}</button>
@@ -13691,6 +13742,8 @@
                     const hours = Math.max(0, Math.min(99, parseInt(document.getElementById('tm-modal-hours')?.value, 10) || 0));
                     const minutes = Math.max(0, Math.min(59, parseInt(document.getElementById('tm-modal-mins')?.value, 10) || 0));
                     const seconds = Math.max(0, Math.min(59, parseInt(document.getElementById('tm-modal-secs')?.value, 10) || 0));
+                    const notifyEmail = Boolean(document.getElementById('tm-modal-email')?.checked);
+                    const notifyChat = Boolean(document.getElementById('tm-modal-chat')?.checked);
                     const durationSec = (hours * 3600) + (minutes * 60) + seconds;
                     if (durationSec <= 0) {
                         toast('Vui lòng nhập thời gian lớn hơn 0 giây.', 'warning');
@@ -13705,7 +13758,9 @@
                         durationSec,
                         status: autoStart ? 'running' : 'idle',
                         remainingSec: durationSec,
-                        endAt: autoStart ? Date.now() + durationSec * 1000 : 0
+                        endAt: autoStart ? Date.now() + durationSec * 1000 : 0,
+                        notifyEmail,
+                        notifyChat
                     });
                     if (isEdit) {
                         state.reminderTimers = (state.reminderTimers || []).map((x) => x.id === existingTimer.id ? nextItem : x);
@@ -13751,6 +13806,7 @@
                 ringEl.setAttribute('stroke-dashoffset', (TIMER_RING_CIRCUMFERENCE * (1 - ratio)).toFixed(2));
             }
             if (rem <= 0) {
+                const finishedAtMs = t.endAt || now;
                 t.status = 'done';
                 t.remainingSec = 0;
                 t.endAt = 0;
@@ -13762,6 +13818,34 @@
                         new Notification('⏰ Hết giờ Timer', { body: t.title });
                     }
                 } catch (_) { }
+                if (!isViewingAs() && (now - finishedAtMs) <= 15000) {
+                    const dp = getReminderDeliveryPrefs();
+                    const sendEmail = Boolean((t.notifyEmail === true || dp.emailEnabled) && dp.emailTo);
+                    const sendChat = Boolean((t.notifyChat === true || dp.chatEnabled) && getEffectiveChatWebhookUrl());
+                    if (sendEmail || sendChat) {
+                        const vnTime = new Intl.DateTimeFormat('vi-VN', {
+                            timeZone: 'Asia/Ho_Chi_Minh',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                            day: '2-digit',
+                            month: '2-digit',
+                            year: 'numeric',
+                            hour12: false
+                        }).format(new Date(finishedAtMs));
+                        sendExternalReminderNotification({
+                            title: `⏱ [TIMER] Hết giờ: ${t.title || 'Timer'}`,
+                            body: `Bộ đếm ngược "${t.title || 'Timer'}" đã hoàn tất.`,
+                            timeLabel: `${vnTime} (VN)`,
+                            priority: 'normal',
+                            channels: { email: sendEmail, chat: sendChat }
+                        }).then((res) => {
+                            if (res && !res.ok && res.error) {
+                                console.warn('[Timer] Lỗi gửi Mail/Chat:', res.error);
+                            }
+                        }).catch(() => { });
+                    }
+                }
             }
         });
         if (anyFinished) {
